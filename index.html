@@ -3,18 +3,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Cotações</title>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Semi+Condensed:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef1f6;--paper:#fff;--ink:#14213d;--mut:#5a6579;--line:#c9d2e3;--blue:#2446b8;--on:#fff;--ok:#146c43;--warn:#ffe27a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+:root{--bg:#eef1f5;--paper:#fff;--ink:#172033;--mut:#56617a;--line:#c9d2e3;--blue:#1d4e89;--on:#fff;--ok:#146c43;--warn:#ffe27a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1524;--paper:#182033;--ink:#e8edf8;--mut:#a3aec4;--line:#34405c;--blue:#8fa8ff;--on:#0f1524;--ok:#6fd3a1;--warn:#5c4d0c;color-scheme:dark}}
 :root[data-theme=dark]{--bg:#0f1524;--paper:#182033;--ink:#e8edf8;--mut:#a3aec4;--line:#34405c;--blue:#8fa8ff;--on:#0f1524;--ok:#6fd3a1;--warn:#5c4d0c;color-scheme:dark}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'IBM Plex Sans',sans-serif}
 main{max-width:720px;margin:auto;padding:16px}
-h1,h2{font-family:'Barlow Semi Condensed',sans-serif;margin:0 0 8px}
+h1,h2{font-family:'IBM Plex Sans',sans-serif;margin:0 0 8px}
 .sheet{background:var(--paper);border-top:6px solid var(--blue);padding:16px;margin:12px 0}
-button{font:600 15px Barlow,sans-serif;border:1px solid var(--blue);background:none;color:var(--blue);padding:9px 14px;border-radius:4px;cursor:pointer}
+button{font:600 15px 'IBM Plex Sans',sans-serif;border:1px solid var(--blue);background:none;color:var(--blue);padding:9px 14px;border-radius:4px;cursor:pointer}
 button.main{background:var(--blue);color:var(--on)}
 input,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:8px;width:100%}
 label{display:block;margin:10px 0;color:var(--mut)}
@@ -32,8 +32,23 @@ a.btn{font-weight:600;font-size:15px;border:1px solid var(--blue);color:var(--bl
 .chk input{width:auto}
 #print{display:none}
 @media print{:root{color-scheme:light}body{background:#fff;color:#000}main{display:none}#print{display:block;padding:16px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:6px;text-align:left}}
-</style></head><body><main>
-<div class="row" id="top" hidden><button id="me">Início</button><span><button id="reload">Atualizar</button> <button id="out">Sair</button></span></div>
+:root{--side:#0f2a4a}
+.sheet{border:1px solid var(--line);border-radius:4px}
+#top{background:var(--side);color:#fff;padding:14px}
+#top strong{font-size:20px;display:block;margin:0 8px 10px}
+#top button{color:#fff;border-color:transparent;text-align:left}
+#top .foot{display:flex;gap:4px;margin-top:10px;border-top:1px solid #ffffff40;padding-top:10px}
+#nav{display:flex;flex-wrap:wrap;gap:4px}
+#nav button[aria-pressed=true]{background:#1d4e89;font-weight:700}
+body:has(#top[hidden])::after{content:"";position:fixed;inset:0 0 auto;height:8px;background:var(--side)}
+@media(min-width:900px){
+ #top:not([hidden]){position:fixed;inset:0 auto 0 0;width:220px;display:flex;flex-direction:column}
+ #nav{flex-direction:column}
+ #top .foot{flex-direction:column;margin-top:auto}
+ body:has(#top:not([hidden])) main{margin-left:220px;margin-right:0;max-width:900px;padding:28px}
+}
+@media print{#top,body::after{display:none!important}}
+</style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
@@ -89,9 +104,9 @@ async function home(msg){
 
 function render(){
  $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1><button class="main" id="new">Nova cotação</button></div>
- <nav class="row start">${tabs.map(t=>`<button data-tab="${t}" class="${t==tab?'main':''}" aria-pressed="${t==tab}">${t}</button>`).join('')}</nav>
- ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
+  ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
  <input id="f" placeholder="Buscar" aria-label="Buscar"><div id="list"></div>`;
+ $('#nav').innerHTML=tabs.map(t=>`<button data-tab="${t}" aria-pressed="${t==tab}">${t}</button>`).join('');
  const open=()=>all('[data-my]').forEach(b=>b.onclick=()=>{say('');view(quotes.find(c=>c.id==b.dataset.my),true)});
  const has=t=>t.toLowerCase().includes($('#f').value.toLowerCase());
  const card=c=>`<div class="sheet"><h2>${esc(c.forn)}</h2><p>${status(c)}. ${c.items.length} item(ns), total ${total(c)?brl(total(c)):'sem preços'}</p><small>Criada em ${dt(c.criada)}</small>${c.ult?`<small>${fechada(c)?'Encerrada':'Última resposta'} em ${dt(c.ult)}</small>`:''}<div class="row start"><button data-my="${c.id}">Abrir</button>${fechada(c)?'':`<button data-copy="${c.token}">Copiar link</button><a class="btn" href="${zap(c.token)}" target="_blank" rel="noopener">Enviar por WhatsApp</a>`}<button data-dup="${c.id}">Duplicar</button></div></div>`;
