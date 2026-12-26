@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cotações</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Semi+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f6;--paper:#fff;--ink:#14213d;--mut:#5a6579;--line:#c9d2e3;--blue:#2446b8;--on:#fff;--ok:#146c43;--warn:#ffe27a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1524;--paper:#182033;--ink:#e8edf8;--mut:#a3aec4;--line:#34405c;--blue:#8fa8ff;--on:#0f1524;--ok:#6fd3a1;--warn:#5c4d0c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1524;--paper:#182033;--ink:#e8edf8;--mut:#a3aec4;--line:#34405c;--blue:#8fa8ff;--on:#0f1524;--ok:#6fd3a1;--warn:#5c4d0c;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1,h2{font-family:'Barlow Semi Condensed',sans-serif;margin:0 0 8px}
+.sheet{background:var(--paper);border-top:6px solid var(--blue);padding:16px;margin:12px 0}
+button{font:600 15px Barlow,sans-serif;border:1px solid var(--blue);background:none;color:var(--blue);padding:9px 14px;border-radius:4px;cursor:pointer}
+button.main{background:var(--blue);color:var(--on)}
+input,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:8px;width:100%}
+label{display:block;margin:10px 0;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.item{border-bottom:1px solid var(--line);padding:12px 0}
+.tag{background:var(--warn);padding:2px 8px;border-radius:3px;font-size:14px}
+.ok{color:var(--ok);font-weight:600}
+small{color:var(--mut);display:block}
+#msg{font-weight:600;min-height:1.4em}
+.start{justify-content:flex-start;margin:12px 0}
+#msg{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style></head><body><main>
+<div class="row" id="top" hidden><button id="me">Início</button><span><button id="reload">Atualizar</button> <button id="out">Sair</button></span></div>
+<p id="msg" role="status"></p><div id="app"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient('https://gixvjavyhwmrltdmzwky.supabase.co','sb_publishable_sBbo7qpMbUIY_m0BxygWwQ_ARYhpigS');
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const brl=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const dt=d=>d?new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
+// aceita 12,50 / 1.250,00 / 1.250 / 12.50
+const num=s=>{s=s.replace(/[R$\s]/g,'');if(s.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'').replace(',','.');return /^\d+(\.\d{1,2})?$/.test(s)?Number(s):NaN};
+const say=t=>$('#msg').textContent=t;
+const fail=e=>say('Não deu certo: '+(e.message||e));
+const uniq=a=>[...new Set(a)].sort((x,y)=>x.localeCompare(y,'pt-BR'));
+const VEZ={fornecedor:'forn',comprador:'eu',fim:'fim',cancelada:'canc'};
+const item=i=>({id:i.id,n:i.produto,q:Number(i.quantidade),p:i.preco==null?null:Number(i.preco),ok:!!i.aceito_em,em:i.aceito_em,hist:i.lances||[]});
+const shape=c=>({id:c.id,token:c.token,forn:c.fornecedor,obs:c.obs,turn:VEZ[c.vez],criada:c.criada_em,ult:c.atualizada_em,items:c.itens.map(item)});
+const fechada=c=>c.turn=='fim'||c.turn=='canc';
+const status=c=>c.turn=='canc'?'<span class="tag">Encerrada sem acordo</span>':c.turn=='fim'?'<span class="ok">Concluída</span>':c.turn=='eu'?'<span class="tag">Sua vez de analisar</span>':'Aguardando fornecedor';
+const total=c=>c.items.reduce((s,i)=>s+(i.p||0)*i.q,0);
+const link=t=>location.origin+location.pathname+'#c='+t;
+const supToken=()=>location.hash.startsWith('#c=')?location.hash.slice(3):null;
+const tabs=['Em andamento','Encerradas','Fornecedores','Catálogo'];
+let quotes=[],tab=tabs[0],res='Todas',draft=[];
+
+async function load(){
+ const {data,error}=await sb.from('cotacoes').select('*, itens(*, lances(*))').order('criada_em',{ascending:false});
+ if(error)throw error;
+ data.forEach(c=>{c.itens.sort((a,b)=>a.id-b.id);c.itens.forEach(i=>i.lances.sort((a,b)=>a.id-b.id))});
+ quotes=data.map(shape)}
+const catalog=()=>uniq(quotes.flatMap(c=>c.items.map(i=>i.n)));
+const forns=()=>uniq(quotes.map(c=>c.forn));
+
+function login(){$('#top').hidden=true;
+ $('#app').innerHTML=`<div class="sheet"><h1>Entrar</h1><label>E-mail<input id="email" type="email" autocomplete="username"></label><label>Senha<input id="pass" type="password" autocomplete="current-password"></label><button class="main" id="in">Entrar</button></div>`;
+ const go=async()=>{say('Entrando…');const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});
+  if(error)return say('E-mail ou senha incorretos, ou sem conexão.');home()};
+ $('#in').onclick=go;$('#pass').onkeydown=e=>{if(e.key=='Enter')go()}}
+
+async function home(msg){
+ $('#top').hidden=false;say('Carregando…');
+ try{await load()}catch(e){return fail(e)}
+ render();say(msg||'')}
+
+function render(){
+ $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1><button class="main" id="new">Nova cotação</button></div>
+ <nav class="row start">${tabs.map(t=>`<button data-tab="${t}" class="${t==tab?'main':''}" aria-pressed="${t==tab}">${t}</button>`).join('')}</nav>
+ ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
+ <input id="f" placeholder="Buscar" aria-label="Buscar"><div id="list"></div>`;
+ const open=()=>all('[data-my]').forEach(b=>b.onclick=()=>{say('');view(quotes.find(c=>c.id==b.dataset.my),true)});
+ const has=t=>t.toLowerCase().includes($('#f').value.toLowerCase());
+ const card=c=>`<div class="sheet"><h2>${esc(c.forn)}</h2><p>${status(c)}. ${c.items.length} item(ns), total ${total(c)?brl(total(c)):'sem preços'}</p><small>Criada em ${dt(c.criada)}</small>${c.ult?`<small>${fechada(c)?'Encerrada':'Última resposta'} em ${dt(c.ult)}</small>`:''}<div class="row start"><button data-my="${c.id}">Abrir</button>${fechada(c)?'':`<button data-copy="${c.token}">Copiar link</button>`}</div></div>`;
+ const list=()=>{let h;
+  if(tab=='Fornecedores')h=forns().filter(has).map(n=>{const q=quotes.filter(c=>c.forn==n),f=q.filter(fechada).length;return `<div class="sheet"><h2>${esc(n)}</h2><p>${q.length-f} em andamento, ${f} encerrada(s)</p>${q.map(c=>`<div class="item row"><span>${dt(c.criada)}: ${status(c)}</span><button data-my="${c.id}">Abrir</button></div>`).join('')}</div>`}).join('');
+  else if(tab=='Catálogo')h=catalog().filter(has).map(n=>{const l=quotes.flatMap(c=>c.items.filter(i=>i.n==n&&i.p).map(i=>({p:i.p,f:c.forn}))).sort((a,b)=>a.p-b.p)[0];return `<div class="sheet"><strong>${esc(n)}</strong><small>${l?'Menor preço informado: '+brl(l.p)+', por '+esc(l.f):'Ainda sem preço'}</small></div>`}).join('');
+  else h=quotes.filter(c=>fechada(c)==(tab=='Encerradas')&&(tab!='Encerradas'||res=='Todas'||(c.turn=='fim')==(res=='Com acordo'))&&has(c.forn+c.items.map(i=>i.n).join())).map(card).join('');
+  $('#list').innerHTML=h||'<p>Nada por aqui ainda.</p>';open();
+  all('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy,b))};
+ all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+ all('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;render()});
+ $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];say('');create()}}
+
+async function copy(token,btn){
+ try{await navigator.clipboard.writeText(link(token));btn.textContent='Link copiado'}
+ catch(e){say('Copie o link: '+link(token))}}
+
+function create(){
+ $('#app').innerHTML=`<div class="sheet"><h1>Nova cotação</h1>
+ <label>Fornecedor (só você vê)<input id="forn" list="fs"></label><datalist id="fs">${forns().map(f=>`<option value="${esc(f)}">`).join('')}</datalist>
+ <label>Produto<input id="prod" list="cat"></label><datalist id="cat">${catalog().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+ <label>Quantidade<input id="qtd" inputmode="decimal"></label>
+ <button id="add">Adicionar item</button><div id="its"></div><p><button class="main" id="gen">Gerar link</button></p></div>`;
+ const show=()=>{$('#its').innerHTML=draft.map((i,k)=>`<div class="item row"><span>${i.quantidade} × ${esc(i.produto)}</span><button data-del="${k}">Remover</button></div>`).join('');
+  all('[data-del]').forEach(b=>b.onclick=()=>{draft.splice(b.dataset.del,1);show()})};
+ $('#add').onclick=()=>{const produto=$('#prod').value.trim(),quantidade=num($('#qtd').value);
+  if(!produto||!(quantidade>0))return say('Informe o produto e uma quantidade maior que zero.');
+  draft.push({produto,quantidade});$('#prod').value=$('#qtd').value='';say('');show();$('#prod').focus()};
+ $('#gen').onclick=async()=>{const fornecedor=$('#forn').value.trim();
+  if(!fornecedor||!draft.length)return say('Preencha o fornecedor e adicione ao menos um item.');
+  $('#gen').disabled=true;say('Salvando…');
+  const {data,error}=await sb.from('cotacoes').insert({fornecedor}).select().single();
+  if(error){$('#gen').disabled=false;return fail(error)}
+  const r=await sb.from('itens').insert(draft.map(i=>({...i,cotacao_id:data.id})));
+  if(r.error){await sb.from('cotacoes').delete().eq('id',data.id);$('#gen').disabled=false;return fail(r.error)}
+  tab=tabs[0];await home('Cotação criada. Envie este link ao fornecedor: '+link(data.token))};
+ show()}
+
+function view(c,mine){
+ const eu=mine?'comprador':'fornecedor',can=c.turn==(mine?'eu':'forn'),first=c.items.some(i=>i.p==null);
+ const quem=a=>a==eu?'Você':mine?'Fornecedor':'Comprador';
+ $('#app').innerHTML=`<div class="sheet"><h1>${mine?esc(c.forn):'Pedido de orçamento'}</h1>
+ <p>${c.turn=='canc'?'Cotação encerrada sem acordo.':c.turn=='fim'?'<span class="ok">Negócio fechado pelas duas partes.</span>':can?(first?'Preencha o preço de cada unidade.':'Aceite ou proponha outro preço em cada item.'):'Aguardando a outra parte.'}</p>
+ <small>Criada em ${dt(c.criada)}</small>${c.ult?`<small>Atualizada em ${dt(c.ult)}</small>`:''}
+ ${c.items.map((i,k)=>`<div class="item"><div class="row"><strong>${i.q.toLocaleString('pt-BR')} × ${esc(i.n)}</strong><span class="${i.ok?'ok':''}">${i.p?brl(i.p)+' un.':''}${i.ok?' (aceito em '+dt(i.em)+')':''}</span></div>
+ ${can&&!i.ok?`<label>${first?'Preço unitário (R$)':'Contraproposta (deixe vazio para aceitar)'}<input data-p="${k}" inputmode="decimal" placeholder="0,00"></label>`:''}
+ ${i.hist.length?`<small>Histórico: ${i.hist.map(h=>quem(h.autor)+' '+brl(h.preco)+' em '+dt(h.criado_em)).join('; ')}</small>`:''}</div>`).join('')}
+ <p class="row"><strong>Total</strong><strong>${brl(total(c))}</strong></p>
+ <label>Observações<textarea id="obs" maxlength="2000" ${can?'':'disabled'}>${esc(c.obs)}</textarea></label>
+ <div class="row start">${can?`<button class="main" id="send">Enviar resposta</button>${first?'':'<button id="allok">Concordo com todos os valores</button>'}`:''}
+ ${mine&&!fechada(c)?'<button id="copy">Copiar link</button><button id="end">Encerrar cotação</button>':''}</div></div>`;
+ const reload=async msg=>{if(mine){await home(msg)}else{await supplier();say(msg)}};
+ const send=async answers=>{all('#send,#allok').forEach(b=>b.disabled=true);say('Enviando…');
+  const {error}=await sb.rpc('responder',{p_token:c.token,p_como:eu,p_respostas:answers,p_obs:$('#obs').value});
+  if(error){all('#send,#allok').forEach(b=>b.disabled=false);return fail(error)}
+  await reload('Resposta enviada.')};
+ const pend=c.items.filter(i=>!i.ok);
+ if(can){$('#send').onclick=()=>{const t=all('[data-p]').map(e=>({i:c.items[e.dataset.p],t:e.value.trim()}));
+   if(t.some(v=>first?!(num(v.t)>0):v.t&&!(num(v.t)>0)))return say('Confira os preços: use valores como 12,50.');
+   send(t.map(v=>({id:v.i.id,preco:v.t?num(v.t):null})))};
+  if($('#allok'))$('#allok').onclick=()=>send(pend.map(i=>({id:i.id,preco:null})))}
+ if($('#copy'))$('#copy').onclick=e=>copy(c.token,e.target);
+ if($('#end'))$('#end').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Clique de novo para encerrar sem acordo';return}
+  const {error}=await sb.from('cotacoes').update({vez:'cancelada',atualizada_em:new Date().toISOString()}).eq('id',c.id).in('vez',['fornecedor','comprador']);
+  if(error)return fail(error);await home('Cotação encerrada.')}}
+
+async function supplier(){
+ $('#top').hidden=true;$('#app').innerHTML='';say('Carregando…');
+ const token=supToken(),{data,error}=await sb.rpc('ver_cotacao',{p_token:token});
+ if(error||!data)return say('Não foi possível abrir esta cotação. Confira se o link está completo.');
+ say('');view(shape({...data,token}),false)}
+
+async function start(){
+ if(supToken())return supplier();
+ const {data}=await sb.auth.getSession();
+ data.session?home():login()}
+$('#me').onclick=()=>home();
+$('#reload').onclick=()=>home('Atualizado.');
+$('#out').onclick=async()=>{await sb.auth.signOut();quotes=[];say('');login()};
+addEventListener('hashchange',start);
+start();
+</script></body></html>
