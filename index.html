@@ -48,6 +48,11 @@ body:has(#top[hidden])::after{content:"";position:fixed;inset:0 0 auto;height:8p
  body:has(#top:not([hidden])) main{margin-left:220px;margin-right:0;max-width:900px;padding:28px}
 }
 @media print{#top,body::after{display:none!important}}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.grade .sheet{margin:0}
+.num strong{font-size:24px}
+select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:8px;width:100%}
+.rolar{overflow-x:auto}.rolar table{width:100%;border-collapse:collapse}.rolar td,.rolar th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+.barra{height:12px;background:var(--blue)}
 </style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
@@ -80,7 +85,7 @@ const zap=t=>'https://wa.me/?text='+encodeURIComponent('Olá! Segue o pedido de 
 const pend=i=>!i.ok&&!i.sem;
 const link=t=>location.origin+location.pathname+'#c='+t;
 const supToken=()=>location.hash.startsWith('#c=')?location.hash.slice(3):null;
-const tabs=['Em andamento','Encerradas','Fornecedores','Catálogo','Comparativo'];
+const tabs=['Em andamento','Encerradas','Fornecedores','Catálogo','Comparativo','Dashboard'];
 let quotes=[],tab=tabs[0],res='Todas',draft=[];
 
 async function load(){
@@ -121,13 +126,54 @@ function render(){
   all('[data-dup]').forEach(b=>b.onclick=()=>duplicate(quotes.find(c=>c.id==b.dataset.dup)))};
  all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
  all('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;render()});
- $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];say('');create()}}
+ $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];say('');create()};
+ if(tab=='Dashboard')dash();}
 
 async function duplicate(c){say('Copiando…');
  const {data,error}=await sb.from('imagens').select('item_id,dados').eq('cotacao_id',c.id).not('item_id','is',null);
  if(error)return fail(error);
  draft=c.items.map(i=>({produto:i.n,quantidade:i.q,imagem:data.find(m=>m.item_id==i.id)?.dados}));
  say('Informe o novo fornecedor e gere o link.');create()}
+
+let dias=0,prodSel='';
+function dash(){
+ const corte=dias?Date.now()-dias*864e5:0,qs=quotes.filter(c=>new Date(c.criada)>=corte);
+ const abertas=quotes.filter(c=>!fechada(c)),minha=abertas.filter(c=>c.turn=='eu');
+ const paradas=abertas.filter(c=>Date.now()-new Date(c.ult||c.criada)>=3*864e5);
+ const fim=qs.filter(c=>c.turn=='fim'),canc=qs.filter(c=>c.turn=='canc');
+ const gasto=c=>c.turn=='fim'?c.items.filter(i=>i.ok).reduce((t,i)=>t+i.p*i.q,0):0;
+ const pct=(a,b)=>b?Math.round(100*a/b)+'%':'sem dados';
+ const obs=qs.flatMap(c=>c.items.filter(i=>i.p&&!i.sem).map(i=>({n:i.n,p:i.p,f:c.forn,d:c.ult||c.criada}))).sort((a,b)=>new Date(a.d)-new Date(b.d));
+ const prods=uniq(qs.flatMap(c=>c.items.map(i=>i.n)));
+ if(!prods.includes(prodSel))prodSel=prods[0]||'';
+ const tabela=(cab,linhas)=>linhas.length?`<div class="rolar"><table><tr>${cab.map(h=>`<th>${h}</th>`).join('')}</tr>${linhas.map(l=>`<tr>${l.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p>Sem dados neste período.</p>';
+ const preco=o=>`${brl(o.p)}<small>${esc(o.f)}, ${new Date(o.d).toLocaleDateString('pt-BR')}</small>`;
+ const porProduto=prods.map(n=>{const l=obs.filter(o=>o.n==n),s=[...l].sort((a,b)=>a.p-b.p);
+  return l.length?[esc(n),preco(s[0]),preco(s.at(-1)),preco(l.at(-1))]:null}).filter(Boolean);
+ const top=(f,fmt)=>prods.map(n=>[n,f(n)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([n,v])=>[esc(n),fmt(v)]);
+ const vezes=n=>qs.filter(c=>c.items.some(i=>i.n==n)).length;
+ const valor=n=>fim.reduce((t,c)=>t+c.items.filter(i=>i.n==n&&i.ok).reduce((s,i)=>s+i.p*i.q,0),0);
+ const pontos={};
+ prods.forEach(n=>{const l=obs.filter(o=>o.n==n);if(new Set(l.map(o=>o.f)).size<2)return;
+  const m=Math.min(...l.map(o=>o.p));new Set(l.filter(o=>o.p==m).map(o=>o.f)).forEach(f=>pontos[f]=(pontos[f]||0)+1)});
+ const rank=uniq(qs.map(c=>c.forn)).map(f=>{const l=qs.filter(c=>c.forn==f),a=l.filter(c=>c.turn=='fim').length,e=l.filter(fechada).length,it=l.flatMap(c=>c.items);
+  return {m:pontos[f]||0,v:l.reduce((t,c)=>t+gasto(c),0),row:[esc(f),pontos[f]||0,pct(a,e),brl(l.reduce((t,c)=>t+gasto(c),0)),`${it.filter(i=>i.sem).length} de ${it.length}`]}}).sort((a,b)=>b.m-a.m||b.v-a.v).map(x=>x.row);
+ const evo=obs.filter(o=>o.n==prodSel),max=Math.max(...evo.map(o=>o.p),1);
+ const num1=(t,v)=>`<div class="sheet num"><small>${t}</small><strong>${v}</strong></div>`;
+ const lista=l=>l.map(c=>`<div class="item row"><span>${esc(c.forn)}<small>Sem resposta nova desde ${dt(c.ult||c.criada)}</small></span><button data-my="${c.id}">Abrir</button></div>`).join('')||'<p>Nenhuma.</p>';
+ $('#app').innerHTML=`<h1>Dashboard</h1>
+ <label>Período (pela data de criação)<select id="per">${[[0,'Todo o período'],[30,'Últimos 30 dias'],[90,'Últimos 90 dias'],[365,'Último ano']].map(([v,t])=>`<option value="${v}" ${v==dias?'selected':''}>${t}</option>`).join('')}</select></label>
+ <div class="grade">${num1('Aguardando você',minha.length)}${num1('Aguardando fornecedor',abertas.length-minha.length)}${num1('Valor fechado',brl(fim.reduce((t,c)=>t+gasto(c),0)))}${num1('Taxa de fechamento',pct(fim.length,fim.length+canc.length))}</div>
+ <small>Encerradas no período: ${fim.length} com acordo e ${canc.length} sem acordo. As pendências não usam o filtro de período.</small>
+ <div class="sheet"><h2>Aguardando você</h2>${lista(minha)}<h2>Paradas há 3 dias ou mais</h2>${lista(paradas)}</div>
+ <div class="sheet"><h2>Preços por produto</h2>${tabela(['Produto','Menor','Maior','Último'],porProduto)}</div>
+ <div class="sheet"><h2>Evolução do preço</h2><select id="ps" aria-label="Produto">${prods.map(n=>`<option ${n==prodSel?'selected':''}>${esc(n)}</option>`).join('')}</select>
+ ${evo.map(o=>`<div class="item"><small>${new Date(o.d).toLocaleDateString('pt-BR')}, ${esc(o.f)}: ${brl(o.p)}</small><div class="barra" style="width:${100*o.p/max}%"></div></div>`).join('')||'<p>Ainda sem preços.</p>'}</div>
+ <div class="sheet"><h2>Itens mais cotados</h2>${tabela(['Produto','Cotações'],top(vezes,v=>v))}<h2>Itens de maior gasto</h2>${tabela(['Produto','Total fechado'],top(valor,brl))}</div>
+ <div class="sheet"><h2>Fornecedores</h2>${tabela(['Fornecedor','Vezes com menor preço','Fechamento','Valor comprado','“Não tenho”'],rank)}</div>`;
+ $('#per').onchange=e=>{dias=+e.target.value;dash()};
+ $('#ps').onchange=e=>{prodSel=e.target.value;dash()};
+ all('[data-my]').forEach(b=>b.onclick=()=>view(quotes.find(c=>c.id==b.dataset.my),true))}
 
 async function copy(token,btn){
  try{await navigator.clipboard.writeText(link(token));btn.textContent='Link copiado'}
