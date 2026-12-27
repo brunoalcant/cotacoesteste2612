@@ -86,7 +86,9 @@ textarea{resize:vertical;max-width:100%;min-height:80px}
  #top.aberto .foot{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;padding-top:10px}
  #top.aberto .foot button{text-align:center;border-color:#ffffff66;font-size:15px}
 }
-</style></head><body><aside id="top" hidden><div class="barra-topo"><button id="menu" aria-label="Menu" aria-expanded="false">☰</button><strong>Cotações</strong></div><nav id="nav"></nav><div class="foot"><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
+#top #new{background:#fff;color:var(--side);font-weight:700;text-align:left;margin-bottom:6px}
+@media(max-width:899px){#top #new{display:none}#top.aberto #new{display:block;width:100%;margin:8px 0 0}}
+</style></head><body><aside id="top" hidden><div class="barra-topo"><button id="menu" aria-label="Menu" aria-expanded="false">☰</button><strong>Cotações</strong></div><button id="new">+ Nova cotação</button><nav id="nav"></nav><div class="foot"><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
@@ -141,7 +143,7 @@ async function home(msg){
  render();say(msg||'')}
 
 function render(){
- $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1><button class="main" id="new">Nova cotação</button></div>
+ $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1></div>
   ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
  ${tab=='Fornecedores'||tab=='Catálogo'?`<label>Período (pela data de criação)<select id="perl">${PERIODOS.map(([v,t])=>`<option value="${v}" ${v==per?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
  <input id="f" placeholder="Buscar" aria-label="Buscar"><div id="list"></div>`;
@@ -166,7 +168,7 @@ function render(){
  all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;detalhe='';render()});
  all('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;render()});
  if($('#perl'))$('#perl').onchange=e=>{per=+e.target.value;list()};
- $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];obsDraft='';say('');create()};
+ $('#f').oninput=list;list();
  if(tab=='Dashboard')dash();}
 
 async function duplicate(c){say('Copiando…');
@@ -383,8 +385,9 @@ async function start(){
  const {data}=await sb.auth.getSession();
  data.session?home():login()}
 const menu=v=>{$('#top').classList.toggle('aberto',v);$('#menu').setAttribute('aria-expanded',v)};
+$('#new').onclick=()=>{draft=[];obsDraft='';say('');create()};
 $('#menu').onclick=()=>menu(!$('#top').classList.contains('aberto'));
-$('#top').addEventListener('click',e=>{if(e.target.closest('#nav button,.foot button'))menu(false)},true);
+$('#top').addEventListener('click',e=>{if(e.target.closest('#new,#nav button,.foot button'))menu(false)},true);
 $('#reload').onclick=()=>home('Atualizado.');
 $('#out').onclick=async()=>{await sb.auth.signOut();quotes=[];say('');login()};
 addEventListener('hashchange',start);
