@@ -111,21 +111,33 @@ const status=c=>c.turn=='canc'?'<span class="tag">Encerrada sem acordo</span>':c
 const total=c=>c.items.reduce((s,i)=>s+(i.sem?0:(i.p||0)*i.q),0);
 const FOTO=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
 const foto=d=>FOTO.test(d||'')?`<img class="foto" src="${d}" alt="Foto anexada (toque para ampliar)">`:'';
+const TIPOS=['image/jpeg','image/png','image/webp'],MAX_MB=10;
 async function shrink(file){
- const b=await createImageBitmap(file),k=Math.min(1,900/Math.max(b.width,b.height)),cv=document.createElement('canvas');
- cv.width=Math.round(b.width*k);cv.height=Math.round(b.height*k);
- const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(b,0,0,cv.width,cv.height);
- let d=cv.toDataURL('image/jpeg',.7);if(d.length>400000)d=cv.toDataURL('image/jpeg',.4);return d}
+ if(!TIPOS.includes(file.type))throw new Error('Use uma imagem JPG, PNG ou WEBP.');
+ if(file.size>MAX_MB*1024*1024)throw new Error('A imagem passa de '+MAX_MB+' MB.');
+ const b=await createImageBitmap(file).catch(()=>{throw new Error('Não consegui ler essa imagem.')});
+ const cv=document.createElement('canvas');
+ for(let lado=900;;lado*=.8){
+  const k=Math.min(1,lado/Math.max(b.width,b.height));
+  cv.width=Math.max(1,Math.round(b.width*k));cv.height=Math.max(1,Math.round(b.height*k));
+  const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(b,0,0,cv.width,cv.height);
+  const d=cv.toDataURL('image/jpeg',.7);if(d.length<=200000||lado<300)return d}}
 const zap=t=>'https://wa.me/?text='+encodeURIComponent('Olá! Segue o pedido de orçamento: '+link(t));
 const pend=i=>!i.ok&&!i.sem;
+// ignora maiúsculas, acentos e espaços repetidos ao comparar nomes
+const chave=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const canon=(t,lista)=>lista.find(n=>chave(n)==chave(t))||t.replace(/\s+/g,' ').trim();
 const link=t=>location.origin+location.pathname+'#c='+t;
 const supToken=()=>location.hash.startsWith('#c=')?location.hash.slice(3):null;
 const tabs=['Em andamento','Encerradas','Fornecedores','Catálogo','Comparativo','Dashboard'];
-let obsDraft='',quotes=[],tab=tabs[0],res='Todas',draft=[];
+const PAGINA=20;let mostrar=PAGINA,obsDraft='',quotes=[],tab=tabs[0],res='Todas',draft=[];
 
 async function load(){
- const {data,error}=await sb.from('cotacoes').select('*, itens(*, lances(*))').order('criada_em',{ascending:false});
- if(error)throw error;
+ const data=[];
+ for(let de=0;;de+=1000){
+  const r=await sb.from('cotacoes').select('*, itens(*, lances(*))').order('criada_em',{ascending:false}).order('id').range(de,de+999);
+  if(r.error)throw r.error;
+  data.push(...r.data);if(r.data.length<1000)break}
  data.forEach(c=>{c.itens.sort((a,b)=>a.id-b.id);c.itens.forEach(i=>i.lances.sort((a,b)=>a.id-b.id))});
  quotes=data.map(shape)}
 const catalog=()=>uniq(quotes.flatMap(c=>c.items.map(i=>i.n)));
@@ -143,6 +155,7 @@ async function home(msg){
  render();say(msg||'')}
 
 function render(){
+ mostrar=PAGINA;
  $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1></div>
   ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
  ${tab=='Fornecedores'||tab=='Catálogo'?`<label>Período (pela data de criação)<select id="perl">${PERIODOS.map(([v,t])=>`<option value="${v}" ${v==per?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
@@ -158,17 +171,21 @@ function render(){
   else h=quotes.filter(c=>fechada(c)==(tab=='Encerradas')&&(tab!='Encerradas'||res=='Todas'||(c.turn=='fim')==(res=='Com acordo'))&&has(c.forn+c.items.map(i=>i.n).join())).map(card).join('');
   $('#list').innerHTML=h||'<p>Nada por aqui ainda.</p>';open();
   $('#f').hidden=!!detalhe;
+  const tudo=$('#list .rolar')?all('#list .rolar tr').slice(1):all('#list > .sheet');
+  tudo.forEach((e,k)=>e.hidden=k>=mostrar);
+  if(tudo.length>mostrar){$('#list').insertAdjacentHTML('beforeend',`<p class="row"><small>Mostrando ${mostrar} de ${tudo.length}</small><button id="mais">Carregar mais</button></p>`);
+   $('#mais').onclick=()=>{mostrar+=PAGINA;list()}}
   all('[data-ord]').forEach(b=>b.onclick=()=>{const k=+b.dataset.ord,o=ordem[tab];ordem[tab]=[k,o[0]==k?-o[1]:1];list()});
-  all('[data-det]').forEach(b=>b.onclick=()=>{detalhe=b.dataset.det;list()});
+  all('[data-det]').forEach(b=>b.onclick=()=>{detalhe=b.dataset.det;mostrar=PAGINA;list()});
   all('[data-renomear]').forEach(b=>b.onclick=()=>renomear(b.dataset.renomear));
   all('[data-excluir]').forEach(b=>b.onclick=()=>excluir(b.dataset.excluir));
-  if($('#voltar'))$('#voltar').onclick=()=>{detalhe='';list()};
+  if($('#voltar'))$('#voltar').onclick=()=>{detalhe='';mostrar=PAGINA;list()};
   all('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy,b));
   all('[data-dup]').forEach(b=>b.onclick=()=>duplicate(quotes.find(c=>c.id==b.dataset.dup)))};
  all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;detalhe='';render()});
  all('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;render()});
  if($('#perl'))$('#perl').onchange=e=>{per=+e.target.value;list()};
- $('#f').oninput=list;list();
+ $('#f').oninput=()=>{mostrar=PAGINA;list()};list();
  if(tab=='Dashboard')dash();}
 
 async function duplicate(c){say('Copiando…');
@@ -204,9 +221,9 @@ function renomear(nome){
  <div class="row start"><button class="main" id="salvar">Salvar</button><button id="nao">Cancelar</button></div></div>`;
  $('#novo').oninput=()=>{delete $('#salvar').dataset.ok;$('#salvar').textContent='Salvar';say('')};
  $('#nao').onclick=()=>{$('#f').hidden=false;render()};
- $('#salvar').onclick=async()=>{const novo=$('#novo').value.trim(),b=$('#salvar');
+ $('#salvar').onclick=async()=>{const b=$('#salvar'),digitado=$('#novo').value.replace(/\s+/g,' ').trim(),igual=nomes.find(n=>n!=nome&&chave(n)==chave(digitado)),novo=igual||digitado;
   if(!novo||novo==nome)return say('Digite um nome diferente.');
-  if(nomes.includes(novo)&&!b.dataset.ok){b.dataset.ok=1;b.textContent='Juntar mesmo assim';return say('Já existe "'+novo+'". Os dois serão juntados e isso não pode ser desfeito.')}
+  if(igual&&!b.dataset.ok){b.dataset.ok=1;b.textContent='Juntar mesmo assim';return say('Já existe "'+novo+'". Os dois serão juntados e isso não pode ser desfeito.')}
   b.disabled=true;say('Salvando…');
   const {error}=forn?await sb.from('cotacoes').update({fornecedor:novo}).eq('fornecedor',nome)
    :await sb.from('itens').update({produto:novo}).eq('produto',nome);
@@ -285,16 +302,16 @@ function create(){
  <label>Fornecedor (só você vê)<input id="forn" list="fs"></label><datalist id="fs">${forns().map(f=>`<option value="${esc(f)}">`).join('')}</datalist>
  <label>Produto<input id="prod" list="cat"></label><datalist id="cat">${catalog().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
  <label>Quantidade<input id="qtd" inputmode="decimal"></label>
- <label>Foto do item (opcional)<input id="img" type="file" accept="image/*"></label>
+ <label>Foto do item (opcional)<input id="img" type="file" accept="image/jpeg,image/png,image/webp"></label>
  <button id="add">Adicionar item</button><div id="its"></div><label>Observações para o fornecedor (opcional)<textarea id="obsc" maxlength="2000">${esc(obsDraft)}</textarea></label><p><button class="main" id="gen">Gerar link</button></p></div>`;
  const show=()=>{$('#its').innerHTML=draft.map((i,k)=>`<div class="item row"><span>${i.quantidade} × ${esc(i.produto)}</span>${foto(i.imagem)}<button data-del="${k}">Remover</button></div>`).join('');
   all('[data-del]').forEach(b=>b.onclick=()=>{draft.splice(b.dataset.del,1);show()})};
- $('#add').onclick=async()=>{const produto=$('#prod').value.trim(),quantidade=num($('#qtd').value);
+ $('#add').onclick=async()=>{const produto=canon($('#prod').value,[...catalog(),...draft.map(i=>i.produto)]),quantidade=num($('#qtd').value);
   if(!produto||!(quantidade>0))return say('Informe o produto e uma quantidade maior que zero.');
   let imagem;const f=$('#img').files[0];
-  if(f){try{imagem=await shrink(f)}catch(e){return say('Não consegui ler essa imagem. Use JPG ou PNG.')}}
+  if(f){try{imagem=await shrink(f)}catch(e){$('#img').value='';return say(e.message)}}
   draft.push({produto,quantidade,imagem});$('#prod').value=$('#qtd').value=$('#img').value='';say('');show();$('#prod').focus()};
- $('#gen').onclick=async()=>{const fornecedor=$('#forn').value.trim();
+ $('#gen').onclick=async()=>{const fornecedor=canon($('#forn').value,forns());
   if(!fornecedor||!draft.length)return say('Preencha o fornecedor e adicione ao menos um item.');
   $('#gen').disabled=true;say('Salvando…');
   const {data,error}=await sb.from('cotacoes').insert({fornecedor,obs_comprador:$('#obsc').value.trim()}).select().single();
@@ -321,11 +338,11 @@ function view(c,mine){
  ${mine&&can?`<label class="chk"><input type="checkbox" data-rem="${i.id}"> Remover este item</label>`:''}
  ${i.hist.length?`<small>Histórico: ${i.hist.map(h=>quem(h.autor)+' '+brl(h.preco)+' em '+dt(h.criado_em)).join('; ')}</small>`:''}</div>`).join('')}
  ${c.removidos.length?`<small>Itens removidos pelo comprador: ${c.removidos.map(esc).join(', ')}</small>`:''}
- ${mine&&can?`<div id="extra" ${faltou?'hidden':''}><h2>Adicionar item</h2><label>Produto<input id="nprod" list="ncat"></label><datalist id="ncat">${catalog().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><label>Quantidade<input id="nqtd" inputmode="decimal"></label><label>Foto (opcional)<input id="nimg" type="file" accept="image/*"></label><button id="nadd">Adicionar</button><div id="novos"></div></div>`:''}
+ ${mine&&can?`<div id="extra" ${faltou?'hidden':''}><h2>Adicionar item</h2><label>Produto<input id="nprod" list="ncat"></label><datalist id="ncat">${catalog().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><label>Quantidade<input id="nqtd" inputmode="decimal"></label><label>Foto (opcional)<input id="nimg" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="nadd">Adicionar</button><div id="novos"></div></div>`:''}
  <p class="row"><strong>Total</strong><strong>${brl(total(c))}</strong></p>
  ${can?`<label>${mine?'Suas observações para o fornecedor':'Suas observações'}<textarea id="obs" maxlength="2000">${esc(c[mine?'obsC':'obs'])}</textarea></label>`:''}
 
- <div id="anexos"></div>${can&&!mine?'<label>Anexar foto às observações (até 5)<input id="anexo" type="file" accept="image/*"></label>':''}
+ <div id="anexos"></div>${can&&!mine?'<label>Anexar foto às observações (até 5)<input id="anexo" type="file" accept="image/jpeg,image/png,image/webp"></label>':''}
  <div class="row start">${can?`<button class="main" id="send" ${faltou?'hidden':''}>Enviar resposta</button>${first||!abertos.length?'':'<button id="allok">Concordo com todos os valores</button>'}`:''}
  ${mine&&!fechada(c)?`<button id="copy">Copiar link</button><a class="btn" href="${zap(c.token)}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button id="end" ${faltou?'hidden':''}>Encerrar cotação</button>`:''}
  ${mine&&c.turn=='fim'?'<button id="pdf">Salvar PDF do pedido</button>':''}${mine?'<button id="dup">Duplicar</button>':''}</div></div>`;
@@ -347,9 +364,9 @@ function view(c,mine){
  all('[data-rem]').forEach(e=>e.onchange=()=>{const p=$(`[data-p="${c.items.findIndex(i=>i.id==e.dataset.rem)}"]`);if(p)p.disabled=e.checked});
  const mostraNovos=()=>{$('#novos').innerHTML=novos.map((n,k)=>`<div class="item row"><span>${n.quantidade} × ${esc(n.produto)}</span>${foto(n.imagem)}<button data-nd="${k}">Tirar</button></div>`).join('');
   all('[data-nd]').forEach(b=>b.onclick=()=>{novos.splice(b.dataset.nd,1);mostraNovos()})};
- const adicionar=async()=>{const produto=$('#nprod').value.trim(),quantidade=num($('#nqtd').value),f=$('#nimg').files[0];
+ const adicionar=async()=>{const produto=canon($('#nprod').value,[...catalog(),...novos.map(n=>n.produto)]),quantidade=num($('#nqtd').value),f=$('#nimg').files[0];
   if(!produto||!(quantidade>0)){say('Informe o produto e uma quantidade maior que zero.');return false}
-  let imagem;if(f){try{imagem=await shrink(f)}catch(x){say('Não consegui ler essa imagem.');return false}}
+  let imagem;if(f){try{imagem=await shrink(f)}catch(x){$('#nimg').value='';say(x.message);return false}}
   novos.push({produto,quantidade,imagem});$('#nprod').value=$('#nqtd').value=$('#nimg').value='';say('');mostraNovos();return true};
  if($('#nadd'))$('#nadd').onclick=adicionar;
  if($('#seguir'))$('#seguir').onclick=e=>{$('#extra').hidden=$('#send').hidden=false;e.target.hidden=true};
