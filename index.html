@@ -57,6 +57,8 @@ textarea{resize:vertical;max-width:100%;min-height:80px}
 .aviso{background:var(--bg);border-left:4px solid var(--blue);padding:10px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .rolar th button,.rolar .nome{border:0;padding:4px 0;text-align:left}.rolar .nome{text-decoration:underline}
 .perigo{border-top:6px solid #b3261e}#apagar{background:#b3261e;border-color:#b3261e;color:#fff}#apagar:disabled{opacity:.4;cursor:default}
+.acoes summary{list-style:none;cursor:pointer;font-size:20px;padding:4px 8px;width:max-content}
+.acoes summary::-webkit-details-marker{display:none}.acoes button{display:block;width:100%;margin-top:6px}
 </style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
@@ -129,6 +131,7 @@ function render(){
   $('#f').hidden=!!detalhe;
   all('[data-ord]').forEach(b=>b.onclick=()=>{const k=+b.dataset.ord,o=ordem[tab];ordem[tab]=[k,o[0]==k?-o[1]:1];list()});
   all('[data-det]').forEach(b=>b.onclick=()=>{detalhe=b.dataset.det;list()});
+  all('[data-renomear]').forEach(b=>b.onclick=()=>renomear(b.dataset.renomear));
   all('[data-excluir]').forEach(b=>b.onclick=()=>excluir(b.dataset.excluir));
   if($('#voltar'))$('#voltar').onclick=()=>{detalhe='';list()};
   all('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy,b));
@@ -163,7 +166,23 @@ function tabelaHtml(busca){
   if(x==null||y==null)return (x==null)-(y==null);
   return sentido*(typeof x=='number'?x-y:x.localeCompare(y,'pt-BR'))});
  if(!l.length)return '<p>Nada neste período.</p>';
- return `<div class="sheet rolar"><table><tr>${cab.map((h,k)=>`<th aria-sort="${k==col?(sentido>0?'ascending':'descending'):'none'}"><button data-ord="${k}">${h}${k==col?(sentido>0?' ▲':' ▼'):''}</button></th>`).join('')}<th>Ações</th></tr>${l.map(r=>`<tr>${r.map((v,k)=>`<td>${k==0?`<button class="nome" data-det="${esc(v)}">${esc(v)}</button>`:v==null?'sem preço':!forn&&k==2?brl(v):esc(v)}</td>`).join('')}<td><button data-excluir="${esc(r[0])}">Excluir</button></td></tr>`).join('')}</table></div>`}
+ return `<div class="sheet rolar"><table><tr>${cab.map((h,k)=>`<th aria-sort="${k==col?(sentido>0?'ascending':'descending'):'none'}"><button data-ord="${k}">${h}${k==col?(sentido>0?' ▲':' ▼'):''}</button></th>`).join('')}<th>Ações</th></tr>${l.map(r=>`<tr>${r.map((v,k)=>`<td>${k==0?`<button class="nome" data-det="${esc(v)}">${esc(v)}</button>`:v==null?'sem preço':!forn&&k==2?brl(v):esc(v)}</td>`).join('')}<td><details class="acoes" name="acoes"><summary aria-label="Opções de ${esc(r[0])}" title="Opções">🔍</summary><button data-renomear="${esc(r[0])}">Renomear</button><button data-excluir="${esc(r[0])}">Excluir</button></details></td></tr>`).join('')}</table></div>`}
+function renomear(nome){
+ const forn=tab=='Fornecedores',nomes=forn?forns():catalog();
+ say('');$('#f').hidden=true;
+ $('#list').innerHTML=`<div class="sheet"><h2>Renomear ${forn?'fornecedor':'produto'}</h2><p>Vale para todas as cotações, de todos os períodos.</p>
+ <label>Novo nome<input id="novo" value="${esc(nome)}" autocomplete="off"></label>
+ <div class="row start"><button class="main" id="salvar">Salvar</button><button id="nao">Cancelar</button></div></div>`;
+ $('#novo').oninput=()=>{delete $('#salvar').dataset.ok;$('#salvar').textContent='Salvar';say('')};
+ $('#nao').onclick=()=>{$('#f').hidden=false;render()};
+ $('#salvar').onclick=async()=>{const novo=$('#novo').value.trim(),b=$('#salvar');
+  if(!novo||novo==nome)return say('Digite um nome diferente.');
+  if(nomes.includes(novo)&&!b.dataset.ok){b.dataset.ok=1;b.textContent='Juntar mesmo assim';return say('Já existe "'+novo+'". Os dois serão juntados e isso não pode ser desfeito.')}
+  b.disabled=true;say('Salvando…');
+  const {error}=forn?await sb.from('cotacoes').update({fornecedor:novo}).eq('fornecedor',nome)
+   :await sb.from('itens').update({produto:novo}).eq('produto',nome);
+  if(error){b.disabled=false;return fail(error)}
+  await home('Nome alterado.')}}
 function excluir(nome){
  const forn=tab=='Fornecedores';
  const afetadas=quotes.filter(c=>forn?c.forn==nome:c.items.some(i=>i.n==nome));
