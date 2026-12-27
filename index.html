@@ -76,7 +76,17 @@ textarea{resize:vertical;max-width:100%;min-height:80px}
  .rolar td::before{content:attr(data-l);color:var(--mut);text-align:left}
  .rolar td:first-child{font-weight:700;justify-content:flex-start;text-align:left}.rolar td:first-child::before{content:none}
 }
-</style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
+#menu{display:none}
+@media(max-width:899px){
+ #top .barra-topo{display:flex;align-items:center;gap:8px}
+ #top strong{display:block;margin:0}
+ #menu{display:block;font-size:24px;min-width:44px;min-height:44px;padding:0;text-align:center}
+ #top #nav,#top .foot{display:none}
+ #top.aberto #nav{display:flex;flex-direction:column;overflow:visible;margin-top:8px}
+ #top.aberto .foot{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;padding-top:10px}
+ #top.aberto .foot button{text-align:center;border-color:#ffffff66;font-size:15px}
+}
+</style></head><body><aside id="top" hidden><div class="barra-topo"><button id="menu" aria-label="Menu" aria-expanded="false">☰</button><strong>Cotações</strong></div><nav id="nav"></nav><div class="foot"><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
@@ -372,7 +382,9 @@ async function start(){
  if(supToken())return supplier();
  const {data}=await sb.auth.getSession();
  data.session?home():login()}
-$('#me').onclick=()=>home();
+const menu=v=>{$('#top').classList.toggle('aberto',v);$('#menu').setAttribute('aria-expanded',v)};
+$('#menu').onclick=()=>menu(!$('#top').classList.contains('aberto'));
+$('#top').addEventListener('click',e=>{if(e.target.closest('#nav button,.foot button'))menu(false)},true);
 $('#reload').onclick=()=>home('Atualizado.');
 $('#out').onclick=async()=>{await sb.auth.signOut();quotes=[];say('');login()};
 addEventListener('hashchange',start);
