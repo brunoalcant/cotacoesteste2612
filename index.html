@@ -53,6 +53,10 @@ body:has(#top[hidden])::after{content:"";position:fixed;inset:0 0 auto;height:8p
 select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:8px;width:100%}
 .rolar{overflow-x:auto}.rolar table{width:100%;border-collapse:collapse}.rolar td,.rolar th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
 .barra{height:12px;background:var(--blue)}
+textarea{resize:vertical;max-width:100%;min-height:80px}
+.aviso{background:var(--bg);border-left:4px solid var(--blue);padding:10px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rolar th button,.rolar .nome{border:0;padding:4px 0;text-align:left}.rolar .nome{text-decoration:underline}
+.perigo{border-top:6px solid #b3261e}#apagar{background:#b3261e;border-color:#b3261e;color:#fff}#apagar:disabled{opacity:.4;cursor:default}
 </style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
@@ -70,7 +74,7 @@ const fail=e=>say('Não deu certo: '+(e.message||e));
 const uniq=a=>[...new Set(a)].sort((x,y)=>x.localeCompare(y,'pt-BR'));
 const VEZ={fornecedor:'forn',comprador:'eu',fim:'fim',cancelada:'canc'};
 const item=i=>({id:i.id,n:i.produto,q:Number(i.quantidade),p:i.preco==null?null:Number(i.preco),ok:!!i.aceito_em,sem:!!i.sem_estoque,em:i.aceito_em,hist:i.lances||[]});
-const shape=c=>({id:c.id,token:c.token,forn:c.fornecedor,obs:c.obs,turn:VEZ[c.vez],criada:c.criada_em,ult:c.atualizada_em,items:c.itens.map(item)});
+const shape=c=>({id:c.id,token:c.token,forn:c.fornecedor,obs:c.obs,obsC:c.obs_comprador||'',turn:VEZ[c.vez],criada:c.criada_em,ult:c.atualizada_em,items:c.itens.filter(i=>!i.removido).map(item),removidos:c.itens.filter(i=>i.removido).map(i=>i.produto)});
 const fechada=c=>c.turn=='fim'||c.turn=='canc';
 const status=c=>c.turn=='canc'?'<span class="tag">Encerrada sem acordo</span>':c.turn=='fim'?'<span class="ok">Concluída</span>':c.turn=='eu'?'<span class="tag">Sua vez de analisar</span>':'Aguardando fornecedor';
 const total=c=>c.items.reduce((s,i)=>s+(i.sem?0:(i.p||0)*i.q),0);
@@ -86,7 +90,7 @@ const pend=i=>!i.ok&&!i.sem;
 const link=t=>location.origin+location.pathname+'#c='+t;
 const supToken=()=>location.hash.startsWith('#c=')?location.hash.slice(3):null;
 const tabs=['Em andamento','Encerradas','Fornecedores','Catálogo','Comparativo','Dashboard'];
-let quotes=[],tab=tabs[0],res='Todas',draft=[];
+let obsDraft='',quotes=[],tab=tabs[0],res='Todas',draft=[];
 
 async function load(){
  const {data,error}=await sb.from('cotacoes').select('*, itens(*, lances(*))').order('criada_em',{ascending:false});
@@ -110,32 +114,81 @@ async function home(msg){
 function render(){
  $('#app').innerHTML=`<div class="row"><h1>Minhas cotações</h1><button class="main" id="new">Nova cotação</button></div>
   ${tab=='Encerradas'?`<p class="row start">${['Todas','Com acordo','Sem acordo'].map(r=>`<button data-res="${r}" class="${r==res?'main':''}" aria-pressed="${r==res}">${r}</button>`).join('')}</p>`:''}
+ ${tab=='Fornecedores'||tab=='Catálogo'?`<label>Período (pela data de criação)<select id="perl">${PERIODOS.map(([v,t])=>`<option value="${v}" ${v==per?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
  <input id="f" placeholder="Buscar" aria-label="Buscar"><div id="list"></div>`;
  $('#nav').innerHTML=tabs.map(t=>`<button data-tab="${t}" aria-pressed="${t==tab}">${t}</button>`).join('');
  const open=()=>all('[data-my]').forEach(b=>b.onclick=()=>{say('');view(quotes.find(c=>c.id==b.dataset.my),true)});
  const has=t=>t.toLowerCase().includes($('#f').value.toLowerCase());
  const card=c=>`<div class="sheet"><h2>${esc(c.forn)}</h2><p>${status(c)}. ${c.items.length} item(ns), total ${total(c)?brl(total(c)):'sem preços'}</p><small>Criada em ${dt(c.criada)}</small>${c.ult?`<small>${fechada(c)?'Encerrada':'Última resposta'} em ${dt(c.ult)}</small>`:''}<div class="row start"><button data-my="${c.id}">Abrir</button>${fechada(c)?'':`<button data-copy="${c.token}">Copiar link</button><a class="btn" href="${zap(c.token)}" target="_blank" rel="noopener">Enviar por WhatsApp</a>`}<button data-dup="${c.id}">Duplicar</button></div></div>`;
  const list=()=>{let h;
-  if(tab=='Fornecedores')h=forns().filter(has).map(n=>{const q=quotes.filter(c=>c.forn==n),f=q.filter(fechada).length;return `<div class="sheet"><h2>${esc(n)}</h2><p>${q.length-f} em andamento, ${f} encerrada(s)</p>${q.map(c=>`<div class="item row"><span>${dt(c.criada)}: ${status(c)}</span><button data-my="${c.id}">Abrir</button></div>`).join('')}</div>`}).join('');
-  else if(tab=='Catálogo')h=catalog().filter(has).map(n=>{const l=quotes.flatMap(c=>c.items.filter(i=>i.n==n&&i.p).map(i=>({p:i.p,f:c.forn}))).sort((a,b)=>a.p-b.p)[0];return `<div class="sheet"><strong>${esc(n)}</strong><small>${l?'Menor preço informado: '+brl(l.p)+', por '+esc(l.f):'Ainda sem preço'}</small></div>`}).join('');
+  if(tab=='Fornecedores'||tab=='Catálogo')h=detalhe?detalheHtml(card):tabelaHtml($('#f').value.toLowerCase());
   else if(tab=='Comparativo')h=catalog().filter(has).map(n=>{const l=quotes.flatMap(c=>c.items.filter(i=>i.n==n&&i.p&&!i.sem).map(i=>({c,i}))).sort((a,b)=>a.i.p-b.i.p);
    return l.length?`<div class="sheet"><h2>${esc(n)}</h2>${l.map(({c,i})=>`<div class="item row"><span>${esc(c.forn)}<small>${dt(c.ult||c.criada)}, ${i.ok?'preço aceito':c.turn=='canc'?'sem acordo':'em negociação'}</small></span><span class="${i.p==l[0].i.p?'ok':''}">${brl(i.p)}${i.p==l[0].i.p?' (menor)':''}</span></div>`).join('')}</div>`:''}).join('');
   else h=quotes.filter(c=>fechada(c)==(tab=='Encerradas')&&(tab!='Encerradas'||res=='Todas'||(c.turn=='fim')==(res=='Com acordo'))&&has(c.forn+c.items.map(i=>i.n).join())).map(card).join('');
   $('#list').innerHTML=h||'<p>Nada por aqui ainda.</p>';open();
+  $('#f').hidden=!!detalhe;
+  all('[data-ord]').forEach(b=>b.onclick=()=>{const k=+b.dataset.ord,o=ordem[tab];ordem[tab]=[k,o[0]==k?-o[1]:1];list()});
+  all('[data-det]').forEach(b=>b.onclick=()=>{detalhe=b.dataset.det;list()});
+  all('[data-excluir]').forEach(b=>b.onclick=()=>excluir(b.dataset.excluir));
+  if($('#voltar'))$('#voltar').onclick=()=>{detalhe='';list()};
   all('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy,b));
   all('[data-dup]').forEach(b=>b.onclick=()=>duplicate(quotes.find(c=>c.id==b.dataset.dup)))};
- all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+ all('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;detalhe='';render()});
  all('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;render()});
- $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];say('');create()};
+ if($('#perl'))$('#perl').onchange=e=>{per=+e.target.value;list()};
+ $('#f').oninput=list;list();$('#new').onclick=()=>{draft=[];obsDraft='';say('');create()};
  if(tab=='Dashboard')dash();}
 
 async function duplicate(c){say('Copiando…');
  const {data,error}=await sb.from('imagens').select('item_id,dados').eq('cotacao_id',c.id).not('item_id','is',null);
  if(error)return fail(error);
  draft=c.items.map(i=>({produto:i.n,quantidade:i.q,imagem:data.find(m=>m.item_id==i.id)?.dados}));
- say('Informe o novo fornecedor e gere o link.');create()}
+ obsDraft=c.obsC;say('Informe o novo fornecedor e gere o link.');create()}
 
 let dias=0,prodSel='';
+let per=0,detalhe='',ordem={Fornecedores:[0,1],'Catálogo':[0,1]};
+const PERIODOS=[[0,'Todo o período'],[30,'Últimos 30 dias'],[90,'Últimos 90 dias'],[365,'Último ano']];
+const noPeriodo=()=>quotes.filter(c=>new Date(c.criada)>=(per?Date.now()-per*864e5:0));
+function linhas(){
+ const qs=noPeriodo();
+ if(tab=='Fornecedores')return uniq(qs.map(c=>c.forn)).map(n=>{const l=qs.filter(c=>c.forn==n),t=v=>l.filter(c=>c.turn==v).length;
+  return [n,l.length,t('fim'),l.filter(c=>!fechada(c)).length,t('canc')]});
+ return uniq(qs.flatMap(c=>c.items.map(i=>i.n))).map(n=>{const l=qs.filter(c=>c.items.some(i=>i.n==n));
+  const m=l.flatMap(c=>c.items.filter(i=>i.n==n&&i.p).map(i=>({p:i.p,f:c.forn}))).sort((a,b)=>a.p-b.p)[0];
+  return [n,l.length,m?m.p:null,m?m.f:null]})}
+function tabelaHtml(busca){
+ const forn=tab=='Fornecedores',cab=forn?['Fornecedor','Cotações','Acordos','Em andamento','Sem acordo']:['Produto','Cotações','Menor valor','Fornecedor do menor valor'];
+ const [col,sentido]=ordem[tab];
+ const l=linhas().filter(r=>r[0].toLowerCase().includes(busca)).sort((a,b)=>{const x=a[col],y=b[col];
+  if(x==null||y==null)return (x==null)-(y==null);
+  return sentido*(typeof x=='number'?x-y:x.localeCompare(y,'pt-BR'))});
+ if(!l.length)return '<p>Nada neste período.</p>';
+ return `<div class="sheet rolar"><table><tr>${cab.map((h,k)=>`<th aria-sort="${k==col?(sentido>0?'ascending':'descending'):'none'}"><button data-ord="${k}">${h}${k==col?(sentido>0?' ▲':' ▼'):''}</button></th>`).join('')}<th>Ações</th></tr>${l.map(r=>`<tr>${r.map((v,k)=>`<td>${k==0?`<button class="nome" data-det="${esc(v)}">${esc(v)}</button>`:v==null?'sem preço':!forn&&k==2?brl(v):esc(v)}</td>`).join('')}<td><button data-excluir="${esc(r[0])}">Excluir</button></td></tr>`).join('')}</table></div>`}
+function excluir(nome){
+ const forn=tab=='Fornecedores';
+ const afetadas=quotes.filter(c=>forn?c.forn==nome:c.items.some(i=>i.n==nome));
+ const vazias=forn?afetadas:afetadas.filter(c=>c.items.every(i=>i.n==nome));
+ const abertas=afetadas.filter(c=>!fechada(c)).length;
+ say('');$('#f').hidden=true;
+ $('#list').innerHTML=`<div class="sheet perigo"><h2>Excluir ${forn?'fornecedor':'produto'}: ${esc(nome)}</h2>
+ <p><strong>Esta ação não pode ser desfeita.</strong> Vale para todos os períodos.</p>
+ <p>${forn?`Serão apagadas ${afetadas.length} cotação(ões) deste fornecedor, com itens, preços, histórico e fotos.`:`O produto será apagado de ${afetadas.length} cotação(ões), com preços e histórico, inclusive pedidos já fechados. ${vazias.length} cotação(ões) sem outros itens será(ão) apagada(s) por inteiro.`}</p>
+ ${abertas?`<p>Atenção: ${abertas} dessas cotações ainda estão em andamento.</p>`:''}
+ <label>Para confirmar, digite <strong>${esc(nome)}</strong><input id="conf" autocomplete="off"></label>
+ <div class="row start"><button id="apagar" disabled>Excluir definitivamente</button><button id="nao">Cancelar</button></div></div>`;
+ $('#conf').oninput=e=>{$('#apagar').disabled=e.target.value.trim()!==nome};
+ $('#nao').onclick=()=>{$('#f').hidden=false;render()};
+ $('#apagar').onclick=async()=>{$('#apagar').disabled=true;say('Excluindo…');
+  let r={};
+  if(forn)r=await sb.from('cotacoes').delete().eq('fornecedor',nome);
+  else{if(vazias.length)r=await sb.from('cotacoes').delete().in('id',vazias.map(c=>c.id));
+   if(!r.error)r=await sb.from('itens').delete().eq('produto',nome)}
+  if(r.error){$('#apagar').disabled=false;return fail(r.error)}
+  await home('Excluído.')}}
+function detalheHtml(card){
+ const qs=noPeriodo(),voltar=`<p><button id="voltar">Voltar à lista</button></p><h2>${esc(detalhe)}</h2>`;
+ if(tab=='Fornecedores')return voltar+(qs.filter(c=>c.forn==detalhe).map(card).join('')||'<p>Nada neste período.</p>');
+ return voltar+(qs.filter(c=>c.items.some(i=>i.n==detalhe)).map(c=>`<div class="sheet"><h2>${esc(c.forn)}</h2>${c.items.filter(i=>i.n==detalhe).map(i=>`<p>${i.q.toLocaleString('pt-BR')} un. ${i.sem?'(não disponível)':i.p?'a '+brl(i.p)+' cada':'sem preço'}</p>`).join('')}<p>${status(c)}</p><small>Criada em ${dt(c.criada)}</small><div class="row start"><button data-my="${c.id}">Abrir</button></div></div>`).join('')||'<p>Nada neste período.</p>')}
 function dash(){
  const corte=dias?Date.now()-dias*864e5:0,qs=quotes.filter(c=>new Date(c.criada)>=corte);
  const abertas=quotes.filter(c=>!fechada(c)),minha=abertas.filter(c=>c.turn=='eu');
@@ -185,7 +238,7 @@ function create(){
  <label>Produto<input id="prod" list="cat"></label><datalist id="cat">${catalog().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
  <label>Quantidade<input id="qtd" inputmode="decimal"></label>
  <label>Foto do item (opcional)<input id="img" type="file" accept="image/*"></label>
- <button id="add">Adicionar item</button><div id="its"></div><p><button class="main" id="gen">Gerar link</button></p></div>`;
+ <button id="add">Adicionar item</button><div id="its"></div><label>Observações para o fornecedor (opcional)<textarea id="obsc" maxlength="2000">${esc(obsDraft)}</textarea></label><p><button class="main" id="gen">Gerar link</button></p></div>`;
  const show=()=>{$('#its').innerHTML=draft.map((i,k)=>`<div class="item row"><span>${i.quantidade} × ${esc(i.produto)}</span>${foto(i.imagem)}<button data-del="${k}">Remover</button></div>`).join('');
   all('[data-del]').forEach(b=>b.onclick=()=>{draft.splice(b.dataset.del,1);show()})};
  $('#add').onclick=async()=>{const produto=$('#prod').value.trim(),quantidade=num($('#qtd').value);
@@ -196,7 +249,7 @@ function create(){
  $('#gen').onclick=async()=>{const fornecedor=$('#forn').value.trim();
   if(!fornecedor||!draft.length)return say('Preencha o fornecedor e adicione ao menos um item.');
   $('#gen').disabled=true;say('Salvando…');
-  const {data,error}=await sb.from('cotacoes').insert({fornecedor}).select().single();
+  const {data,error}=await sb.from('cotacoes').insert({fornecedor,obs_comprador:$('#obsc').value.trim()}).select().single();
   if(error){$('#gen').disabled=false;return fail(error)}
   for(const {imagem,...i} of draft){
    let r=await sb.from('itens').insert({...i,cotacao_id:data.id}).select().single();
@@ -206,40 +259,66 @@ function create(){
  show()}
 
 function view(c,mine){
- const eu=mine?'comprador':'fornecedor',can=c.turn==(mine?'eu':'forn'),first=c.items.some(i=>pend(i)&&i.p==null);
+ const eu=mine?'comprador':'fornecedor',can=c.turn==(mine?'eu':'forn'),abertos=c.items.filter(pend),first=abertos.some(i=>i.p==null);
+ const faltou=mine&&can&&!abertos.length&&c.items.some(i=>i.sem),aceitos=c.items.some(i=>i.ok);
  const quem=a=>a==eu?'Você':mine?'Fornecedor':'Comprador';
  $('#app').innerHTML=`<div class="sheet"><h1>${mine?esc(c.forn):'Pedido de orçamento'}</h1>
- <p>${c.turn=='canc'?'Cotação encerrada sem acordo.':c.turn=='fim'?'<span class="ok">Negócio fechado pelas duas partes.</span>':can?(first?'Preencha o preço de cada unidade.':'Aceite ou proponha outro preço em cada item.'):'Aguardando a outra parte.'}</p>
+ <p>${c.turn=='canc'?'Cotação encerrada sem acordo.':c.turn=='fim'?'<span class="ok">Negócio fechado pelas duas partes.</span>':can?(faltou?'O fornecedor não tem o que você pediu. Escolha como seguir.':first?'Preencha o preço dos itens novos e responda os demais.':'Aceite ou proponha outro preço em cada item.'):'Aguardando a outra parte.'}</p>
  <small>Criada em ${dt(c.criada)}</small>${c.ult?`<small>Atualizada em ${dt(c.ult)}</small>`:''}
+ ${c[mine?'obs':'obsC']?`<div class="aviso"><strong>Observações do ${mine?'fornecedor':'comprador'}</strong><br>${esc(c[mine?'obs':'obsC'])}</div>`:''}
+ ${faltou?`<div class="row start"><button class="main" id="seguir">Seguir com a contraproposta</button><button id="end2">Encerrar cotação</button>${aceitos?'<button id="concluir">Concluir com os itens aceitos</button>':''}</div>`:''}
  ${c.items.map((i,k)=>`<div class="item"><div class="row"><strong>${i.q.toLocaleString('pt-BR')} × ${esc(i.n)}</strong><span class="${i.ok?'ok':''}">${i.sem?'<span class="tag">Não disponível</span>':i.p?brl(i.p)+' un.':''}${i.ok?' (aceito em '+dt(i.em)+')':''}</span></div>
  <div data-img="${i.id}"></div>
- ${can&&pend(i)?`${mine?'':`<label class="chk"><input type="checkbox" data-sem="${k}"> Não tenho este item</label>`}<label>${first?'Preço unitário (R$)':'Contraproposta (deixe vazio para aceitar)'}<input data-p="${k}" inputmode="decimal" placeholder="0,00"></label>`:''}
+ ${can&&pend(i)?`${mine?'':`<label class="chk"><input type="checkbox" data-sem="${k}"> Não tenho este item</label>`}<label>${i.p==null?'Preço unitário (R$)':'Contraproposta (deixe vazio para aceitar)'}<input data-p="${k}" inputmode="decimal" placeholder="0,00"></label>`:''}
+ ${mine&&can?`<label class="chk"><input type="checkbox" data-rem="${i.id}"> Remover este item</label>`:''}
  ${i.hist.length?`<small>Histórico: ${i.hist.map(h=>quem(h.autor)+' '+brl(h.preco)+' em '+dt(h.criado_em)).join('; ')}</small>`:''}</div>`).join('')}
+ ${c.removidos.length?`<small>Itens removidos pelo comprador: ${c.removidos.map(esc).join(', ')}</small>`:''}
+ ${mine&&can?`<div id="extra" ${faltou?'hidden':''}><h2>Adicionar item</h2><label>Produto<input id="nprod" list="ncat"></label><datalist id="ncat">${catalog().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><label>Quantidade<input id="nqtd" inputmode="decimal"></label><label>Foto (opcional)<input id="nimg" type="file" accept="image/*"></label><button id="nadd">Adicionar</button><div id="novos"></div></div>`:''}
  <p class="row"><strong>Total</strong><strong>${brl(total(c))}</strong></p>
- <label>Observações<textarea id="obs" maxlength="2000" ${can?'':'disabled'}>${esc(c.obs)}</textarea></label>
+ ${can?`<label>${mine?'Suas observações para o fornecedor':'Suas observações'}<textarea id="obs" maxlength="2000">${esc(c[mine?'obsC':'obs'])}</textarea></label>`:''}
 
  <div id="anexos"></div>${can&&!mine?'<label>Anexar foto às observações (até 5)<input id="anexo" type="file" accept="image/*"></label>':''}
- <div class="row start">${can?`<button class="main" id="send">Enviar resposta</button>${first?'':'<button id="allok">Concordo com todos os valores</button>'}`:''}
- ${mine&&!fechada(c)?`<button id="copy">Copiar link</button><a class="btn" href="${zap(c.token)}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button id="end">Encerrar cotação</button>`:''}
+ <div class="row start">${can?`<button class="main" id="send" ${faltou?'hidden':''}>Enviar resposta</button>${first||!abertos.length?'':'<button id="allok">Concordo com todos os valores</button>'}`:''}
+ ${mine&&!fechada(c)?`<button id="copy">Copiar link</button><a class="btn" href="${zap(c.token)}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button id="end" ${faltou?'hidden':''}>Encerrar cotação</button>`:''}
  ${mine&&c.turn=='fim'?'<button id="pdf">Salvar PDF do pedido</button>':''}${mine?'<button id="dup">Duplicar</button>':''}</div></div>`;
  const reload=async msg=>{if(mine){await home(msg)}else{await supplier();say(msg)}};
- const send=async answers=>{all('#send,#allok').forEach(b=>b.disabled=true);say('Enviando…');
-  const {error}=await sb.rpc('responder',{p_token:c.token,p_como:eu,p_respostas:answers,p_obs:$('#obs').value});
-  if(error){all('#send,#allok').forEach(b=>b.disabled=false);return fail(error)}
-  await reload('Resposta enviada.')};
-
+ const novos=[];
  const sem=i=>!!$(`[data-sem="${c.items.indexOf(i)}"]`)?.checked;
  all('[data-sem]').forEach(e=>e.onchange=()=>{$(`[data-p="${e.dataset.sem}"]`).disabled=e.checked});
+ const removidos=()=>all('[data-rem]:checked').map(e=>+e.dataset.rem);
+ const send=async answers=>{
+  const tirar=mine?removidos():[];
+  if(mine&&!novos.length&&!aceitosRestam(tirar)&&!abertos.some(i=>!tirar.includes(i.id)))return say('Adicione um item ou encerre a cotação.');
+  all('#send,#allok,#concluir').forEach(b=>b.disabled=true);say('Enviando…');
+  const obs=$('#obs').value,{error}=mine
+   ?await sb.rpc('contraproposta',{p_cotacao:c.id,p_respostas:answers,p_remover:tirar,p_novos:novos,p_obs:obs})
+   :await sb.rpc('responder',{p_token:c.token,p_como:eu,p_respostas:answers,p_obs:obs});
+  if(error){all('#send,#allok,#concluir').forEach(b=>b.disabled=false);return fail(error)}
+  await reload('Resposta enviada.')};
+ const aceitosRestam=tirar=>c.items.some(i=>i.ok&&!tirar.includes(i.id));
+ all('[data-rem]').forEach(e=>e.onchange=()=>{const p=$(`[data-p="${c.items.findIndex(i=>i.id==e.dataset.rem)}"]`);if(p)p.disabled=e.checked});
+ const mostraNovos=()=>{$('#novos').innerHTML=novos.map((n,k)=>`<div class="item row"><span>${n.quantidade} × ${esc(n.produto)}</span>${foto(n.imagem)}<button data-nd="${k}">Tirar</button></div>`).join('');
+  all('[data-nd]').forEach(b=>b.onclick=()=>{novos.splice(b.dataset.nd,1);mostraNovos()})};
+ const adicionar=async()=>{const produto=$('#nprod').value.trim(),quantidade=num($('#nqtd').value),f=$('#nimg').files[0];
+  if(!produto||!(quantidade>0)){say('Informe o produto e uma quantidade maior que zero.');return false}
+  let imagem;if(f){try{imagem=await shrink(f)}catch(x){say('Não consegui ler essa imagem.');return false}}
+  novos.push({produto,quantidade,imagem});$('#nprod').value=$('#nqtd').value=$('#nimg').value='';say('');mostraNovos();return true};
+ if($('#nadd'))$('#nadd').onclick=adicionar;
+ if($('#seguir'))$('#seguir').onclick=e=>{$('#extra').hidden=$('#send').hidden=false;e.target.hidden=true};
+ if($('#concluir'))$('#concluir').onclick=()=>send([]);
+ if($('#end2'))$('#end2').onclick=e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Clique de novo para encerrar sem acordo';return}$('#end').dataset.sure=1;$('#end').click()};
  if($('#dup'))$('#dup').onclick=()=>duplicate(c);
  if($('#pdf'))$('#pdf').onclick=()=>{const ok=c.items.filter(i=>i.ok);
-  $('#print').innerHTML=`<h1>Pedido fechado</h1><p>Fornecedor: ${esc(c.forn)}<br>Criado em ${dt(c.criada)}<br>Fechado em ${dt(c.ult)}</p><table><tr><th>Produto</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th></tr>${ok.map(i=>`<tr><td>${esc(i.n)}</td><td>${i.q.toLocaleString('pt-BR')}</td><td>${brl(i.p)}</td><td>${brl(i.p*i.q)}</td></tr>`).join('')}</table><h2>Total: ${brl(ok.reduce((t,i)=>t+i.p*i.q,0))}</h2>${c.obs?`<p>Observações: ${esc(c.obs)}</p>`:''}`;print()};
+  $('#print').innerHTML=`<h1>Pedido fechado</h1><p>Fornecedor: ${esc(c.forn)}<br>Criado em ${dt(c.criada)}<br>Fechado em ${dt(c.ult)}</p><table><tr><th>Produto</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th></tr>${ok.map(i=>`<tr><td>${esc(i.n)}</td><td>${i.q.toLocaleString('pt-BR')}</td><td>${brl(i.p)}</td><td>${brl(i.p*i.q)}</td></tr>`).join('')}</table><h2>Total: ${brl(ok.reduce((t,i)=>t+i.p*i.q,0))}</h2>${c.obsC?`<p>Observações do comprador: ${esc(c.obsC)}</p>`:''}${c.obs?`<p>Observações do fornecedor: ${esc(c.obs)}</p>`:''}`;print()};
  const anexar=d=>$('#anexos').insertAdjacentHTML('beforeend',foto(d));
  const imgs=mine?sb.from('imagens').select('item_id,dados').eq('cotacao_id',c.id).order('id'):sb.rpc('ver_imagens',{p_token:c.token});
  imgs.then(({data,error})=>{if(error)return fail(error);(data||[]).forEach(m=>{if(m.item_id==null)return anexar(m.dados);const el=$(`[data-img="${m.item_id}"]`);if(el)el.innerHTML=foto(m.dados)})});
  if($('#anexo'))$('#anexo').onchange=async e=>{const f=e.target.files[0];if(!f)return;say('Enviando foto…');
   try{const d=await shrink(f),{error}=await sb.rpc('anexar_imagem',{p_token:c.token,p_dados:d});if(error)throw error;anexar(d);say('Foto anexada.')}catch(x){fail(x)}e.target.value=''};
- if(can){$('#send').onclick=()=>{const t=all('[data-p]').map(e=>({i:c.items[e.dataset.p],t:e.value.trim()})).filter(v=>!sem(v.i));
-   if(t.some(v=>first?!(num(v.t)>0):v.t&&!(num(v.t)>0)))return say('Confira os preços: use valores como 12,50.');
+ if(can){$('#send').onclick=async()=>{
+   if(mine&&($('#nprod').value.trim()||$('#nqtd').value.trim())&&!await adicionar())return;const t=all('[data-p]').map(e=>({i:c.items[e.dataset.p],t:e.value.trim()})).filter(v=>!sem(v.i));
+   const fora=mine?removidos():[];
+   if(t.filter(v=>!fora.includes(v.i.id)).some(v=>v.i.p==null?!(num(v.t)>0):v.t&&!(num(v.t)>0)))return say('Confira os preços: use valores como 12,50.');
    send(c.items.filter(pend).map(i=>{const v=t.find(v=>v.i==i);return {id:i.id,sem:sem(i),preco:v&&v.t?num(v.t):null}}))};
   if($('#allok'))$('#allok').onclick=()=>send(c.items.filter(pend).map(i=>({id:i.id,sem:sem(i),preco:null})))}
  if($('#copy'))$('#copy').onclick=e=>copy(c.token,e.target);
