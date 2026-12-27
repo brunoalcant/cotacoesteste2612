@@ -57,8 +57,25 @@ textarea{resize:vertical;max-width:100%;min-height:80px}
 .aviso{background:var(--bg);border-left:4px solid var(--blue);padding:10px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .rolar th button,.rolar .nome{border:0;padding:4px 0;text-align:left}.rolar .nome{text-decoration:underline}
 .perigo{border-top:6px solid #b3261e}#apagar{background:#b3261e;border-color:#b3261e;color:#fff}#apagar:disabled{opacity:.4;cursor:default}
-.acoes summary{list-style:none;cursor:pointer;font-size:20px;padding:4px 8px;width:max-content}
-.acoes summary::-webkit-details-marker{display:none}.acoes button{display:block;width:100%;margin-top:6px}
+.discreto{border-color:var(--line);color:var(--mut)}
+@media(max-width:600px){
+ main{padding:10px}h1{font-size:24px}.sheet{padding:12px;margin:10px 0}
+ #top{padding:8px 10px}#top strong{display:none}
+ #nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#nav button{white-space:nowrap}
+ #top .foot{margin-top:4px;padding-top:4px;justify-content:flex-end}
+ #top .foot button{font-size:13px;padding:6px 10px}
+ #msg{margin:6px 0}#msg:empty{display:none}
+ button,a.btn{min-height:44px}
+ #app>.row:first-child>.main{width:100%}
+ .sheet>.row.start>button,.sheet>.row.start>a.btn{flex:1 1 45%;text-align:center}
+ .rolar table,.rolar tbody,.rolar td{display:block;width:100%}
+ .rolar tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}
+ .rolar tr:first-child{display:flex;flex-wrap:wrap;gap:6px}
+ .rolar th{border:0;padding:0}.rolar th button{border:1px solid var(--line);padding:6px 10px;font-size:13px}
+ .rolar td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}
+ .rolar td::before{content:attr(data-l);color:var(--mut);text-align:left}
+ .rolar td:first-child{font-weight:700;justify-content:flex-start;text-align:left}.rolar td:first-child::before{content:none}
+}
 </style></head><body><aside id="top" hidden><strong>Cotações</strong><nav id="nav"></nav><div class="foot"><button id="me">Início</button><button id="reload">Atualizar</button><button id="out">Sair</button></div></aside><main>
 <p id="msg" role="status"></p><div id="app"></div>
 </main><div id="print"></div>
@@ -166,7 +183,7 @@ function tabelaHtml(busca){
   if(x==null||y==null)return (x==null)-(y==null);
   return sentido*(typeof x=='number'?x-y:x.localeCompare(y,'pt-BR'))});
  if(!l.length)return '<p>Nada neste período.</p>';
- return `<div class="sheet rolar"><table><tr>${cab.map((h,k)=>`<th aria-sort="${k==col?(sentido>0?'ascending':'descending'):'none'}"><button data-ord="${k}">${h}${k==col?(sentido>0?' ▲':' ▼'):''}</button></th>`).join('')}<th>Ações</th></tr>${l.map(r=>`<tr>${r.map((v,k)=>`<td>${k==0?`<button class="nome" data-det="${esc(v)}">${esc(v)}</button>`:v==null?'sem preço':!forn&&k==2?brl(v):esc(v)}</td>`).join('')}<td><details class="acoes" name="acoes"><summary aria-label="Opções de ${esc(r[0])}" title="Opções">🔍</summary><button data-renomear="${esc(r[0])}">Renomear</button><button data-excluir="${esc(r[0])}">Excluir</button></details></td></tr>`).join('')}</table></div>`}
+ return `<div class="sheet rolar"><table><tr>${cab.map((h,k)=>`<th aria-sort="${k==col?(sentido>0?'ascending':'descending'):'none'}"><button data-ord="${k}">${h}${k==col?(sentido>0?' ▲':' ▼'):''}</button></th>`).join('')}</tr>${l.map(r=>`<tr>${r.map((v,k)=>`<td>${k==0?`<button class="nome" data-det="${esc(v)}">${esc(v)}</button>`:v==null?'sem preço':!forn&&k==2?brl(v):esc(v)}</td>`).join('')}</tr>`).join('')}</table></div>`}
 function renomear(nome){
  const forn=tab=='Fornecedores',nomes=forn?forns():catalog();
  say('');$('#f').hidden=true;
@@ -182,7 +199,7 @@ function renomear(nome){
   const {error}=forn?await sb.from('cotacoes').update({fornecedor:novo}).eq('fornecedor',nome)
    :await sb.from('itens').update({produto:novo}).eq('produto',nome);
   if(error){b.disabled=false;return fail(error)}
-  await home('Nome alterado.')}}
+  detalhe=novo;await home('Nome alterado.')}}
 function excluir(nome){
  const forn=tab=='Fornecedores';
  const afetadas=quotes.filter(c=>forn?c.forn==nome:c.items.some(i=>i.n==nome));
@@ -203,9 +220,9 @@ function excluir(nome){
   else{if(vazias.length)r=await sb.from('cotacoes').delete().in('id',vazias.map(c=>c.id));
    if(!r.error)r=await sb.from('itens').delete().eq('produto',nome)}
   if(r.error){$('#apagar').disabled=false;return fail(r.error)}
-  await home('Excluído.')}}
+  detalhe='';await home('Excluído.')}}
 function detalheHtml(card){
- const qs=noPeriodo(),voltar=`<p><button id="voltar">Voltar à lista</button></p><h2>${esc(detalhe)}</h2>`;
+ const qs=noPeriodo(),voltar=`<p><button id="voltar">Voltar à lista</button></p><div class="row start"><h2>${esc(detalhe)}</h2><button data-renomear="${esc(detalhe)}" aria-label="Renomear" title="Renomear">✏️</button><button class="discreto" data-excluir="${esc(detalhe)}">Excluir</button></div>`;
  if(tab=='Fornecedores')return voltar+(qs.filter(c=>c.forn==detalhe).map(card).join('')||'<p>Nada neste período.</p>');
  return voltar+(qs.filter(c=>c.items.some(i=>i.n==detalhe)).map(c=>`<div class="sheet"><h2>${esc(c.forn)}</h2>${c.items.filter(i=>i.n==detalhe).map(i=>`<p>${i.q.toLocaleString('pt-BR')} un. ${i.sem?'(não disponível)':i.p?'a '+brl(i.p)+' cada':'sem preço'}</p>`).join('')}<p>${status(c)}</p><small>Criada em ${dt(c.criada)}</small><div class="row start"><button data-my="${c.id}">Abrir</button></div></div>`).join('')||'<p>Nada neste período.</p>')}
 function dash(){
@@ -359,6 +376,9 @@ $('#me').onclick=()=>home();
 $('#reload').onclick=()=>home('Atualizado.');
 $('#out').onclick=async()=>{await sb.auth.signOut();quotes=[];say('');login()};
 addEventListener('hashchange',start);
+// rótulos das colunas, usados quando a tabela vira lista no celular
+new MutationObserver(()=>all('.rolar table').forEach(t=>{const h=[...t.rows[0].cells].map(c=>c.textContent.replace(/[▲▼]/g,'').trim());
+ [...t.rows].slice(1).forEach(r=>[...r.cells].forEach((c,k)=>c.dataset.l=h[k]))})).observe($('#app'),{childList:true,subtree:true});
 addEventListener('click',e=>{if(e.target.classList.contains('foto'))e.target.classList.toggle('big')});
 start();
 </script></body></html>
